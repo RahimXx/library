@@ -1,0 +1,335 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#5a3d22">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>مكتبة الروايات والمبيعات</title>
+<style>
+:root{--brown:#5a3d22;--gold:#b99a62;--sand:#f7f1e6;--ink:#1f1a16;--green:#2e7d32;--red:#b3261e;--amber:#b26a00}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,"Noto Naskh Arabic","Segoe UI",Tahoma,sans-serif;background:var(--sand);color:var(--ink);font-size:16px;line-height:1.6;padding-bottom:84px}
+header{background:var(--brown);color:#fff;padding:14px 16px;position:sticky;top:0;z-index:5}
+header h1{margin:0;font-size:1.15rem}
+header small{opacity:.8}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #ddd;z-index:5;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:12px 4px;font:inherit;color:#777}
+nav button.on{color:var(--brown);font-weight:700;border-top:3px solid var(--gold);margin-top:-1px}
+main{padding:14px;max-width:760px;margin:0 auto}
+.card{background:#fff;border-radius:14px;padding:14px;margin-bottom:12px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.card h3{margin:0 0 4px;font-size:1.05rem}
+.muted{color:#777;font-size:.88rem}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grow{flex:1}
+button.btn,a.btn{display:inline-block;border:0;border-radius:10px;padding:10px 14px;background:var(--brown);color:#fff;font:inherit;text-decoration:none;cursor:pointer}
+.btn.alt{background:#fff;color:var(--brown);border:1px solid var(--gold)}
+.btn.red{background:var(--red)}
+.btn.green{background:var(--green)}
+.btn[disabled],.btn.off{opacity:.4;pointer-events:none}
+label{display:block;font-size:.88rem;color:#555;margin:10px 0 3px}
+input,select,textarea{width:100%;font:inherit;padding:10px;border:1px solid #cfc3ac;border-radius:10px;background:#fff}
+textarea{min-height:80px}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:.8rem;color:#fff}
+.b-w{background:var(--amber)}.b-p{background:var(--green)}.b-r{background:var(--red)}.b-t{background:#777}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}
+.stat{background:#fff;border-radius:14px;padding:10px;text-align:center}
+.stat b{display:block;font-size:1.4rem;color:var(--brown)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-end;justify-content:center}
+.sheet{background:var(--sand);width:100%;max-width:760px;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:14px 14px 28px}
+.files li{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px dashed #ddd}
+.files{list-style:none;padding:0;margin:6px 0}
+.stars button{border:0;background:none;font-size:1.7rem;color:#ccc;padding:0 3px}
+.stars button.on{color:#e0a800}
+.send{border:2px solid var(--gold);border-radius:14px;padding:12px;background:#fffaf0;margin-top:14px}
+.warn{background:#fff3cd;border-radius:10px;padding:8px 10px;font-size:.88rem}
+.toast{position:fixed;bottom:96px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:8px 16px;border-radius:99px;z-index:30;font-size:.9rem}
+.empty{text-align:center;color:#888;padding:30px 0}
+</style>
+</head>
+<body>
+<header><h1>مكتبة الروايات والمبيعات</h1><small>البيانات محفوظة على جهازك بس</small></header>
+<main id="main"></main>
+<nav id="nav"></nav>
+<script>
+"use strict";
+/* ---------- storage: IndexedDB on this device only ---------- */
+const DB_NAME="novels-app-v1";
+let db, novels=[], sales=[], meta={nextCopy:1};
+function openDB(){return new Promise((res,rej)=>{
+  const r=indexedDB.open(DB_NAME,1);
+  r.onupgradeneeded=()=>{const d=r.result;d.createObjectStore("novels",{keyPath:"id"});d.createObjectStore("sales",{keyPath:"id"});d.createObjectStore("blobs",{keyPath:"id"});d.createObjectStore("meta",{keyPath:"k"});};
+  r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+function tx(store,mode,fn){return new Promise((res,rej)=>{const t=db.transaction(store,mode);const s=t.objectStore(store);const out=fn(s);t.oncomplete=()=>res(out&&out.result!==undefined?out.result:undefined);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error);});}
+const getAll=s=>new Promise((res,rej)=>{const r=db.transaction(s).objectStore(s).getAll();r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+const put=(s,v)=>tx(s,"readwrite",o=>o.put(v));
+const del=(s,k)=>tx(s,"readwrite",o=>o.delete(k));
+const getOne=(s,k)=>new Promise((res,rej)=>{const r=db.transaction(s).objectStore(s).get(k);r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+async function load(){
+  novels=await getAll("novels");sales=await getAll("sales");
+  const m=await getOne("meta","counter");meta.nextCopy=m?m.v:1;
+}
+const saveCounter=()=>put("meta",{k:"counter",v:meta.nextCopy});
+const copyNo=n=>"M-"+String(n).padStart(3,"0");
+
+/* ---------- helpers ---------- */
+const $=(h)=>{const t=document.createElement("template");t.innerHTML=h.trim();return t.content.firstChild;};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmtDT=ts=>{if(!ts)return"";const d=new Date(ts);const p=n=>String(n).padStart(2,"0");return `${p(d.getDate())}/${p(d.getMonth()+1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;};
+const toLocalInput=ts=>{const d=new Date(ts);d.setMinutes(d.getMinutes()-d.getTimezoneOffset());return d.toISOString().slice(0,16);};
+const sizeTxt=b=>b>1048576?(b/1048576).toFixed(1)+" MB":Math.max(1,Math.round(b/1024))+" KB";
+function toast(t){const e=$(`<div class="toast">${esc(t)}</div>`);document.body.appendChild(e);setTimeout(()=>e.remove(),2200);}
+const PAY={cash:"كاش",instapay:"إنستا باي",wallet:"محفظة"};
+const SRC={"":"مش محدد",fb:"فيسبوك",ig:"إنستجرام",wa:"حالة واتساب",tgg:"جروب تليجرام",fr:"ترشيح من صديق",ot:"حاجة تانية"};
+function normH(h){let x=(h||"").toLowerCase().trim().replace(/^@/,"").replace(/^https?:\/\/t\.me\//,"");const d=x.replace(/[^0-9]/g,"");if(d.length>=10&&/^[0-9+\s\-()]+$/.test(x)){return "p"+(d.startsWith("00")?d.slice(2):d.startsWith("0")?"2"+d.slice(1):d).slice(-10);}return x?"u"+x:"";}
+function normN(n){return (n||"").trim().replace(/\s+/g," ").toLowerCase();}
+function custKind(s){
+  if(s.status==="test")return {k:"test",t:"تجربة"};
+  const h=normH(s.handle),nm=normN(s.customer);
+  const prev=sales.filter(o=>o.id!==s.id&&o.status!=="test"&&o.when<s.when&&((h&&normH(o.handle)===h)||(!h&&nm&&!normH(o.handle)&&normN(o.customer)===nm)));
+  const paid=prev.filter(o=>o.status==="paid");
+  if(paid.length)return {k:"ret",t:"عميل راجع (اشترى "+paid.length+" قبل كده)"};
+  if(prev.length)return {k:"new",t:"عميل جديد (له محاولة قبل كده بدون دفع مؤكد)"};
+  if(!h&&!nm)return {k:"unk",t:"مش معروف (ضيف اليوزر أو الاسم)"};
+  return {k:"new",t:"عميل جديد"};
+}
+const ST={waiting:["مستني الفلوس","b-w"],paid:["وصلت الفلوس","b-p"],refund:["استرجاع","b-r"],test:["تجربة","b-t"]};
+const novelName=id=>(novels.find(n=>n.id===id)||{name:"(رواية محذوفة)"}).name;
+const stars=n=>n?"★".repeat(n)+"☆".repeat(5-n):"";
+
+async function addFiles(accept){
+  return new Promise(res=>{
+    const i=document.createElement("input");i.type="file";i.multiple=true;if(accept)i.accept=accept;
+    i.onchange=async()=>{const out=[];for(const f of i.files){const id=uid();await put("blobs",{id,name:f.name,type:f.type,blob:f});out.push({blobId:id,name:f.name,size:f.size,type:f.type});}res(out);};
+    i.click();});
+}
+async function dropBlob(id){await del("blobs",id);}
+async function filesFor(list){const out=[];for(const f of list){const b=await getOne("blobs",f.blobId);if(b)out.push(new File([b.blob],b.name,{type:b.type||"application/octet-stream"}));}return out;}
+
+/* ---------- views ---------- */
+let tab="sales";
+function render(){
+  const nav=document.getElementById("nav");
+  nav.innerHTML="";
+  [["sales","المبيعات"],["novels","الروايات"],["backup","نسخ احتياطي"]].forEach(([k,l])=>{
+    const b=$(`<button class="${tab===k?"on":""}">${l}</button>`);b.onclick=()=>{tab=k;render();window.scrollTo(0,0);};nav.appendChild(b);});
+  const m=document.getElementById("main");m.innerHTML="";
+  ({sales:viewSales,novels:viewNovels,backup:viewBackup})[tab](m);
+}
+
+function viewSales(m){
+  const real=sales.filter(s=>s.status!=="test");
+  const paid=real.filter(s=>s.status==="paid");
+  const refunds=real.filter(s=>s.status==="refund");
+  const rev=paid.reduce((a,s)=>a+(+s.price||0),0);
+  const rated=real.filter(s=>s.rating);
+  const avg=rated.length?(rated.reduce((a,s)=>a+s.rating,0)/rated.length).toFixed(1):"-";
+  m.appendChild($(`<div class="stats">
+    <div class="stat"><b>${paid.length}</b>بيعات مؤكدة</div>
+    <div class="stat"><b>${rev.toLocaleString("en")}</b>إيراد (جنيه)</div>
+    <div class="stat"><b>${real.filter(s=>s.status==="waiting").length}</b>مستني الفلوس</div>
+    <div class="stat"><b>${avg}</b>متوسط التقييم (${rated.length})</div></div>`));
+  const nw=paid.filter(s=>custKind(s).k==="new").length,rt=paid.filter(s=>custKind(s).k==="ret").length;
+  const bySrc=Object.entries(SRC).map(([k,v])=>[v,paid.filter(s=>(s.src||"")===k).length]).filter(x=>x[1]);
+  m.appendChild($(`<div class="muted" style="margin-bottom:10px">جداد: ${nw} · راجعين: ${rt}${bySrc.length?" · المصدر: "+bySrc.map(x=>x[0]+" "+x[1]).join("، "):""}</div>`));
+  const add=$(`<button class="btn" style="width:100%;margin-bottom:12px">+ بيعة جديدة</button>`);add.onclick=()=>{if(!novels.length){alert("ضيف رواية الأول من تبويب الروايات.");tab="novels";render();return;}openSale(null);};m.appendChild(add);
+  const list=[...sales].sort((a,b)=>b.when-a.when);
+  if(!list.length)m.appendChild($(`<div class="empty">لسه مفيش بيعات. أول بيعة هتاخد رقم نسخة ${copyNo(meta.nextCopy)}.</div>`));
+  list.forEach(s=>{
+    const [stl,cls]=ST[s.status]||ST.waiting;
+    const c=$(`<div class="card"><div class="row"><h3 class="grow">${esc(s.copy)} · ${esc(s.customer||"بدون اسم")}</h3><span class="badge ${cls}">${stl}</span></div>
+      <div class="muted">${esc(novelName(s.novelId))} · ${PAY[s.pay]||"-"} · ${(+s.price||0)} جنيه</div>
+      <div class="muted">${custKind(s).t} · المصدر: ${SRC[s.src||""]||"-"}</div>
+      <div class="muted">${fmtDT(s.when)} ${s.sent?" · الملفات اتبعتت ✓":""} ${s.rating?" · "+stars(s.rating):""}</div>
+      ${s.note?`<div class="muted">${esc(s.note)}</div>`:""}</div>`);
+    c.onclick=()=>openSale(s.id);m.appendChild(c);});
+}
+
+function viewNovels(m){
+  const add=$(`<button class="btn" style="width:100%;margin-bottom:12px">+ رواية جديدة</button>`);add.onclick=()=>openNovel(null);m.appendChild(add);
+  if(!novels.length)m.appendChild($(`<div class="empty">لسه مفيش روايات. دوس "رواية جديدة" وضيف أول رواية.</div>`));
+  novels.forEach(n=>{
+    const cnt=sales.filter(s=>s.novelId===n.id&&s.status==="paid").length;
+    const c=$(`<div class="card"><h3>${esc(n.name)}</h3>
+      <div class="muted">${esc(n.genre)} · الاسم المستعار: ${esc(n.pen)} · النسخة ${esc(n.version||"-")}</div>
+      <div class="muted">السعر ${+n.price||0} جنيه · ${cnt} بيعة مؤكدة · ${n.files.length} ملف · ${n.audio.length} ملف صوت</div></div>`);
+    c.onclick=()=>openNovel(n.id);m.appendChild(c);});
+}
+
+function viewBackup(m){
+  m.appendChild($(`<div class="card"><h3>نسخة احتياطية</h3>
+    <p class="muted">كل حاجة متخزنة على الموبايل ده بس. لو مسحت بيانات المتصفح أو غيرت الموبايل، البيانات بتضيع. حمّل نسخة احتياطية من وقت للتاني (بيانات المبيعات والروايات من غير الملفات نفسها، الملفات احتفظ بيها عندك).</p></div>`));
+  const ex=$(`<button class="btn" style="width:100%;margin-bottom:10px">تحميل نسخة احتياطية (JSON)</button>`);
+  ex.onclick=()=>{
+    const data={app:"novels-app-v1",exported:new Date().toISOString(),novels,sales,nextCopy:meta.nextCopy};
+    const b=new Blob([JSON.stringify(data,null,1)],{type:"application/json"});
+    const a=document.createElement("a");a.href=URL.createObjectURL(b);a.download="novels-backup-"+new Date().toISOString().slice(0,10)+".json";a.click();};
+  m.appendChild(ex);
+  const im=$(`<button class="btn alt" style="width:100%">استرجاع من نسخة احتياطية</button>`);
+  im.onclick=()=>{
+    const i=document.createElement("input");i.type="file";i.accept="application/json,.json";
+    i.onchange=async()=>{try{
+      const d=JSON.parse(await i.files[0].text());
+      if(d.app!=="novels-app-v1")throw new Error("ملف مش من التطبيق ده");
+      if(!confirm("ده هيستبدل البيانات الحالية. متأكد؟"))return;
+      for(const n of d.novels){n.files=(n.files||[]).filter(f=>false);n.audio=[];}
+      for(const s of d.sales){s.files=[];}
+      for(const n of novels)await del("novels",n.id);for(const s of sales)await del("sales",s.id);
+      for(const n of d.novels)await put("novels",n);for(const s of d.sales)await put("sales",s);
+      meta.nextCopy=d.nextCopy||1;await saveCounter();await load();render();toast("اتسترجعت البيانات (من غير الملفات)");
+    }catch(e){alert("مقدرتش أسترجع: "+e.message);}};
+    i.click();};
+  m.appendChild(im);
+}
+
+/* ---------- novel editor ---------- */
+function modal(content){
+  const w=$(`<div class="modal"><div class="sheet"></div></div>`);
+  w.querySelector(".sheet").appendChild(content);
+  w.addEventListener("click",e=>{if(e.target===w)w.remove();});
+  document.body.appendChild(w);return w;
+}
+function openNovel(id){
+  const n=id?novels.find(x=>x.id===id):{id:uid(),name:"",genre:"",pen:"",price:79,version:"",notes:"",files:[],audio:[],created:Date.now()};
+  const isNew=!id;
+  const box=$(`<div><h3>${isNew?"رواية جديدة":"تعديل الرواية"}</h3>
+    <label>الاسم</label><input id="nn" value="${esc(n.name)}">
+    <label>النوع (تشويق، رومانسي، إثارة...)</label><input id="ng" value="${esc(n.genre)}">
+    <label>الاسم المستعار</label><input id="np" value="${esc(n.pen)}">
+    <div class="row"><div class="grow"><label>السعر (جنيه)</label><input id="npr" type="number" value="${+n.price||0}"></div>
+    <div class="grow"><label>رقم النسخة (الإصدار)</label><input id="nv" value="${esc(n.version)}"></div></div>
+    <label>ملاحظات</label><textarea id="nt">${esc(n.notes)}</textarea>
+    <div id="fl"></div><div id="al"></div>
+    <div class="row" style="margin-top:16px"><button class="btn grow" id="sv">حفظ</button>${isNew?"":`<button class="btn red" id="dl">حذف</button>`}</div></div>`);
+  const w=modal(box);
+  function fileBlock(el,key,title,accept){
+    el.innerHTML=`<label>${title}</label><ul class="files"></ul><button class="btn alt" type="button">+ إضافة</button>`;
+    const ul=el.querySelector("ul");
+    n[key].forEach((f,i)=>{const li=$(`<li><span class="grow">${esc(f.name)} <span class="muted">${sizeTxt(f.size)}</span></span><button class="btn alt" type="button">شيل</button></li>`);
+      li.querySelector("button").onclick=async()=>{await dropBlob(f.blobId);n[key].splice(i,1);await put("novels",n);fileBlock(el,key,title,accept);};ul.appendChild(li);});
+    el.querySelector("button").onclick=async()=>{
+      if(isNew&&!novels.includes(n)){const nm=box.querySelector("#nn").value.trim();if(!nm){alert("اكتب اسم الرواية الأول ثم ضيف الملفات.");return;}n.name=nm;novels.push(n);await put("novels",n);}
+      const f=await addFiles(accept);n[key].push(...f);await put("novels",n);fileBlock(el,key,title,accept);};
+  }
+  fileBlock(box.querySelector("#fl"),"files","ملفات الرواية (PDF / EPUB / صور)",".pdf,.epub,.jpg,.jpeg,.png,.txt");
+  fileBlock(box.querySelector("#al"),"audio","الملفات الصوتية","audio/*");
+  box.querySelector("#sv").onclick=async()=>{
+    n.name=box.querySelector("#nn").value.trim();if(!n.name){alert("اكتب اسم الرواية");return;}
+    n.genre=box.querySelector("#ng").value.trim();n.pen=box.querySelector("#np").value.trim();
+    n.price=+box.querySelector("#npr").value||0;n.version=box.querySelector("#nv").value.trim();n.notes=box.querySelector("#nt").value;
+    if(!novels.includes(n))novels.push(n);await put("novels",n);w.remove();render();toast("اتحفظت");};
+  const d=box.querySelector("#dl");if(d)d.onclick=async()=>{
+    if(sales.some(s=>s.novelId===n.id)){alert("في بيعات على الرواية دي. مش هينفع تتحذف.");return;}
+    if(!confirm("حذف الرواية وملفاتها من الجهاز؟"))return;
+    for(const f of [...n.files,...n.audio])await dropBlob(f.blobId);
+    await del("novels",n.id);novels=novels.filter(x=>x.id!==n.id);w.remove();render();};
+}
+
+/* ---------- sale editor + send box ---------- */
+function openSale(id){
+  const isNew=!id;
+  const s=id?sales.find(x=>x.id===id):{id:uid(),copy:copyNo(meta.nextCopy),novelId:novels[0].id,customer:"",handle:"",pay:"instapay",status:"waiting",price:novels[0].price,when:Date.now(),rating:0,src:"",note:"",files:[],sent:false,sentAt:null};
+  const box=$(`<div><h3>${isNew?"بيعة جديدة":"بيعة "+esc(s.copy)}</h3>
+    <div class="warn">رقم النسخة <b>${esc(s.copy)}</b> هو اللي بيتختم على الـPDF والـEPUB بتوع العميل ده.</div>
+    <label>اسم العميل</label><input id="c" value="${esc(s.customer)}">
+    <label>يوزر تليجرام (من غير @) أو رقم موبايل بكود الدولة</label><input id="h" dir="ltr" value="${esc(s.handle)}" placeholder="username أو 2010xxxxxxx">
+    <label>الرواية</label><select id="nv">${novels.map(n=>`<option value="${n.id}" ${n.id===s.novelId?"selected":""}>${esc(n.name)}</option>`).join("")}</select>
+    <div class="row"><div class="grow"><label>السعر</label><input id="pr" type="number" value="${+s.price||0}"></div>
+    <div class="grow"><label>طريقة الدفع</label><select id="py">${Object.entries(PAY).map(([k,v])=>`<option value="${k}" ${k===s.pay?"selected":""}>${v}</option>`).join("")}</select></div></div>
+    <label>جه منين؟ (إنت اللي بتختار، مش بتسأل العميل)</label><select id="sr">${Object.entries(SRC).map(([k,v])=>`<option value="${k}" ${k===(s.src||"")?"selected":""}>${v}</option>`).join("")}</select>
+    <div class="muted" id="ck"></div>
+    <label>التاريخ والوقت</label><input id="w" type="datetime-local" value="${toLocalInput(s.when)}">
+    <label>حالة الدفع</label><select id="st">${Object.entries(ST).map(([k,v])=>`<option value="${k}" ${k===s.status?"selected":""}>${v[0]}</option>`).join("")}</select>
+    <label>التقييم</label><div class="stars" id="rt"></div>
+    <label>ملاحظات / تعليق العميل</label><textarea id="nt">${esc(s.note)}</textarea>
+    <div id="sendbox"></div>
+    <div class="row" style="margin-top:16px"><button class="btn grow" id="sv">حفظ</button>${isNew?"":`<button class="btn red" id="dl">حذف</button>`}</div></div>`);
+  const w=modal(box);
+  const q=sel=>box.querySelector(sel);
+  function drawStars(){const el=q("#rt");el.innerHTML="";for(let i=1;i<=5;i++){const b=$(`<button type="button" class="${i<=s.rating?"on":""}">★</button>`);b.onclick=()=>{s.rating=s.rating===i?0:i;drawStars();};el.appendChild(b);}}
+  drawStars();
+  function drawCk(){readForm();q("#ck").textContent="النوع: "+custKind(s).t;}
+  ["#c","#h","#w","#st"].forEach(i=>q(i).addEventListener("input",drawCk));q("#st").addEventListener("change",drawCk);drawCk();
+  function readForm(){s.customer=q("#c").value.trim();s.handle=q("#h").value.trim().replace(/^@/,"");s.novelId=q("#nv").value;s.price=+q("#pr").value||0;s.pay=q("#py").value;s.when=new Date(q("#w").value).getTime()||Date.now();s.status=q("#st").value;s.src=q("#sr").value;s.note=q("#nt").value;}
+  q("#nv").onchange=()=>{const n=novels.find(x=>x.id===q("#nv").value);if(n)q("#pr").value=n.price;};
+  async function persist(){
+    readForm();
+    if(isNew&&!sales.includes(s)){sales.push(s);meta.nextCopy++;await saveCounter();}
+    await put("sales",s);
+  }
+  q("#st").onchange=()=>{readForm();drawSend();};
+  function drawSend(){
+    const el=q("#sendbox");
+    const n=novels.find(x=>x.id===s.novelId)||{files:[],audio:[],name:""};
+    const paid=s.status==="paid";
+    el.innerHTML=`<div class="send"><h3>صندوق الإرسال</h3>
+      <div class="muted">الملفات اللي هتتبعت للعميل ده (النسخ المختومة برقم ${esc(s.copy)}).</div>
+      <ul class="files" id="sf"></ul>
+      <div class="row"><button class="btn alt" type="button" id="af">+ ملف من الموبايل</button><button class="btn alt" type="button" id="an">+ ملفات الرواية الأصلية</button></div>
+      <label>رسالة التسليم</label><textarea id="msg"></textarea>
+      ${paid?"":`<div class="warn" style="margin-top:8px">الإرسال مقفول لحد ما تغيّر حالة الدفع لـ "وصلت الفلوس" بعد ما تتأكد إن الفلوس وصلت فعلًا.</div>`}
+      <div class="row" style="margin-top:10px">
+        <a class="btn ${paid?"":"off"}" id="tg" target="_blank" rel="noopener">1) افتح شات العميل على تليجرام</a>
+        <button class="btn ${paid?"":"off"}" type="button" id="shr">2) شارك الملفات</button>
+        <button class="btn green ${paid?"":"off"}" type="button" id="done">تم الإرسال ✓</button></div>
+      <div class="muted" style="margin-top:8px">${s.sent?"اتعلّم إنه اتبعت "+fmtDT(s.sentAt):""}</div>
+      <div class="muted" style="margin-top:6px">التطبيق مش بيبعت لوحده. بيفتح تليجرام ويجهّز الرسالة والملفات، وإنت اللي بتدوس إرسال.</div></div>`;
+    const ul=el.querySelector("#sf");
+    if(!s.files.length)ul.innerHTML=`<li class="muted">لسه مفيش ملفات. ضيف الـPDF والـEPUB المختومين.</li>`;
+    s.files.forEach((f,i)=>{const li=$(`<li><span class="grow">${esc(f.name)} <span class="muted">${sizeTxt(f.size)}</span></span><button class="btn alt" type="button">شيل</button></li>`);
+      li.querySelector("button").onclick=async()=>{await readFormSave();s.files.splice(i,1);await put("sales",s);drawSend();};ul.appendChild(li);});
+    const defMsg=`أهلًا ${s.customer||""}، شكرًا على شرائك «${n.name}». دي ملفاتك:\n${s.files.map(f=>"• "+f.name).join("\n")}\nرقم نسختك: ${s.copy}\nPDF يفتح على الموبايل مباشرة. الـEPUB افتحه بـ Google Play Books. لو واجهتك أي مشكلة ابعتلي هنا.`;
+    el.querySelector("#msg").value=s.msg||defMsg;
+    el.querySelector("#msg").oninput=e=>{s.msg=e.target.value;updateLink();};
+    function updateLink(){
+      const text=el.querySelector("#msg").value;const h=s.handle;
+      const a=el.querySelector("#tg");
+      if(!h){a.removeAttribute("href");a.title="اكتب يوزر العميل الأول";return;}
+      a.href=/^\+?\d{8,}$/.test(h)?"https://t.me/+"+h.replace(/^\+/,""):"https://t.me/"+encodeURIComponent(h)+"?text="+encodeURIComponent(text);
+    }
+    updateLink();
+    q("#h").oninput=()=>{readForm();updateLink();};
+    el.querySelector("#tg").onclick=async e=>{
+      if(!s.handle){e.preventDefault();alert("اكتب يوزر تليجرام أو رقم العميل الأول.");return;}
+      try{await navigator.clipboard.writeText(el.querySelector("#msg").value);toast("الرسالة اتنسخت");}catch(_){}
+    };
+    el.querySelector("#af").onclick=async()=>{await readFormSave();s.files.push(...await addFiles(".pdf,.epub,.jpg,.jpeg,.png,.mp3,.m4a,.ogg,.wav"));await put("sales",s);drawSend();};
+    el.querySelector("#an").onclick=async()=>{
+      await readFormSave();
+      if(!confirm("تضيف ملفات الرواية الأصلية (غير المختومة)؟ لازم تكون عارف إنها من غير رقم النسخة."))return;
+      s.files.push(...n.files.concat(n.audio).map(f=>({...f})));await put("sales",s);drawSend();};
+    el.querySelector("#shr").onclick=async()=>{
+      if(!paid)return;
+      if(!navigator.canShare||!s.files.length){alert(s.files.length?"المتصفح ده مش بيدعم مشاركة الملفات. افتح شات العميل وابعت الملفات بإيدك من تليجرام.":"ضيف ملفات الأول.");return;}
+      const files=await filesFor(s.files);
+      if(!navigator.canShare({files})){alert("المتصفح ده مش بيدعم مشاركة الملفات. افتح شات العميل وابعت الملفات بإيدك.");return;}
+      try{await navigator.share({files,text:el.querySelector("#msg").value});}catch(e){if(e.name!=="AbortError")alert("المشاركة فشلت: "+e.message);}
+    };
+    el.querySelector("#done").onclick=async()=>{
+      if(!paid)return;
+      if(!confirm("اتأكدت إن الملفات اتبعتت فعلًا للعميل؟"))return;
+      s.sent=true;s.sentAt=Date.now();await readFormSave();await put("sales",s);drawSend();toast("اتسجل");};
+    async function readFormSave(){readForm();if(isNew&&!sales.includes(s)){await persist();}}
+  }
+  drawSend();
+  q("#sv").onclick=async()=>{await persist();w.remove();render();toast("اتحفظت");};
+  const d=q("#dl");if(d)d.onclick=async()=>{
+    if(!confirm("حذف البيعة دي؟ رقم النسخة "+s.copy+" مش هيتعاد استخدامه."))return;
+    for(const f of s.files){if(!novels.some(n=>[...n.files,...n.audio].some(x=>x.blobId===f.blobId)))await dropBlob(f.blobId);}
+    await del("sales",s.id);sales=sales.filter(x=>x.id!==s.id);w.remove();render();};
+}
+
+/* ---------- start ---------- */
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+(async()=>{
+  try{
+    if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+    db=await openDB();await load();render();
+  }catch(e){document.getElementById("main").innerHTML='<div class="card">مش قادر أفتح التخزين على الجهاز: '+esc(e.message)+'</div>';}
+})();
+</script>
+</body>
+</html>
