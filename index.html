@@ -154,7 +154,7 @@ function viewNovels(m){
   novels.forEach(n=>{
     const cnt=sales.filter(s=>s.novelId===n.id&&s.status==="paid").length;
     const c=$(`<div class="card"><h3>${esc(n.name)}</h3>
-      <div class="muted">${esc(n.genre)} · الاسم المستعار: ${esc(n.pen)} · النسخة ${esc(n.version||"-")}</div>
+      <div class="muted">${esc(n.genre)} · المؤلف: ${esc(n.pen)} · النسخة ${esc(n.version||"-")}</div>
       <div class="muted">السعر ${+n.price||0} جنيه · ${cnt} بيعة مؤكدة · ${n.files.length} ملف · ${n.audio.length} ملف صوت</div></div>`);
     c.onclick=()=>openNovel(n.id);m.appendChild(c);});
 }
@@ -198,7 +198,7 @@ function openNovel(id){
   const box=$(`<div><h3>${isNew?"رواية جديدة":"تعديل الرواية"}</h3>
     <label>الاسم</label><input id="nn" value="${esc(n.name)}">
     <label>النوع (تشويق، رومانسي، إثارة...)</label><input id="ng" value="${esc(n.genre)}">
-    <label>الاسم المستعار</label><input id="np" value="${esc(n.pen)}">
+    <label>اسم المؤلف</label><input id="np" value="${esc(n.pen)}">
     <div class="row"><div class="grow"><label>السعر (جنيه)</label><input id="npr" type="number" value="${+n.price||0}"></div>
     <div class="grow"><label>رقم النسخة (الإصدار)</label><input id="nv" value="${esc(n.version)}"></div></div>
     <label>ملاحظات</label><textarea id="nt">${esc(n.notes)}</textarea>
@@ -269,7 +269,8 @@ function openSale(id){
       <div class="muted">الملفات اللي هتتبعت للعميل ده (النسخ المختومة برقم ${esc(s.copy)}).</div>
       <ul class="files" id="sf"></ul>
       <div class="row"><button class="btn alt" type="button" id="af">+ ملف من الموبايل</button><button class="btn alt" type="button" id="an">+ ملفات الرواية الأصلية</button></div>
-      <label>رسالة التسليم</label><textarea id="msg"></textarea>
+      <label>الرسالة 1 (قبل الملفات)</label><textarea id="msg"></textarea>
+      <label>الرسالة 2 (ابعتها بعد الملفات)</label><textarea id="msg2"></textarea><button class="btn alt" type="button" id="cp2" style="margin-top:6px">انسخ الرسالة 2</button>
       ${paid?"":`<div class="warn" style="margin-top:8px">الإرسال مقفول لحد ما تغيّر حالة الدفع لـ "وصلت الفلوس" بعد ما تتأكد إن الفلوس وصلت فعلًا.</div>`}
       <div class="row" style="margin-top:10px">
         <a class="btn ${paid?"":"off"}" id="tg" target="_blank" rel="noopener">1) افتح شات العميل على تليجرام</a>
@@ -281,8 +282,10 @@ function openSale(id){
     if(!s.files.length)ul.innerHTML=`<li class="muted">لسه مفيش ملفات. ضيف الـPDF والـEPUB المختومين.</li>`;
     s.files.forEach((f,i)=>{const li=$(`<li><span class="grow">${esc(f.name)} <span class="muted">${sizeTxt(f.size)}</span></span><button class="btn alt" type="button">شيل</button></li>`);
       li.querySelector("button").onclick=async()=>{await readFormSave();s.files.splice(i,1);await put("sales",s);drawSend();};ul.appendChild(li);});
-    const defMsg=`أهلًا ${s.customer||""}، شكرًا على شرائك «${n.name}». دي ملفاتك:\n${s.files.map(f=>"• "+f.name).join("\n")}\nرقم نسختك: ${s.copy}\nPDF يفتح على الموبايل مباشرة. الـEPUB افتحه بـ Google Play Books. لو واجهتك أي مشكلة ابعتلي هنا.`;
+    const defMsg=`وصلني التحويل، شكرًا لك. 🙏\nدي نسختك من «${n.name}» (رواية: عبدالرحيم علي):\n📄 الرواية PDF مصورة، تتفتح على أي موبايل\n📱 الرواية EPUB، لو بتقرا على تطبيق كتب\n🖼 بطاقة اقتباس من الفصل الأول\n🎧 الفصول الصوتية 1 إلى 12، هدية معاك\nالرسومات والصوت مولدة بالذكاء الاصطناعي.`;
+    const defMsg2=`نسختك عليها رقم خاص بيك: ${s.copy}. الملفات لقراءتك الشخصية، ورجاءً ما تشاركهاش.\nلو حاجة ماتفتحتش أو جالك ملف ناقص، قولي وأبعتلك الصح فورًا.\nلو الرواية ماعجبتكش، قولي خلال 3 أيام من استلامها وأرجّع لك الـ79 جنيه، مرة واحدة لكل عميل. الضمان مش بينطبق لو الملفات اتشاركت من نسختك.\nورأيك بعد القراءة يفرق معايا جدًا.\nومحدش هيطلب منك رقم سري أو بيانات بطاقة باسمي.`;
     el.querySelector("#msg").value=s.msg||defMsg;
+    el.querySelector("#msg2").value=s.msg2||defMsg2;el.querySelector("#msg2").oninput=e=>{s.msg2=e.target.value;};el.querySelector("#cp2").onclick=async()=>{try{await navigator.clipboard.writeText(el.querySelector("#msg2").value);toast("الرسالة 2 اتنسخت");}catch(_){toast("انسخها بإيدك");}};
     el.querySelector("#msg").oninput=e=>{s.msg=e.target.value;updateLink();};
     function updateLink(){
       const text=el.querySelector("#msg").value;const h=s.handle;
@@ -301,12 +304,19 @@ function openSale(id){
       await readFormSave();
       if(!confirm("تضيف ملفات الرواية الأصلية (غير المختومة)؟ لازم تكون عارف إنها من غير رقم النسخة."))return;
       s.files.push(...n.files.concat(n.audio).map(f=>({...f})));await put("sales",s);drawSend();};
+    let shIdx=0;
+    function shLabel(){const t=s.files.length;const b=el.querySelector("#shr");if(b)b.textContent=shIdx>=t&&t?"2) كمّلت كل الملفات ✓ (دوس تاني للبداية)":"2) شارك الملف "+(shIdx+1)+" من "+(t||0);}
+    shLabel();
     el.querySelector("#shr").onclick=async()=>{
       if(!paid)return;
-      if(!navigator.canShare||!s.files.length){alert(s.files.length?"المتصفح ده مش بيدعم مشاركة الملفات. افتح شات العميل وابعت الملفات بإيدك من تليجرام.":"ضيف ملفات الأول.");return;}
-      const files=await filesFor(s.files);
-      if(!navigator.canShare({files})){alert("المتصفح ده مش بيدعم مشاركة الملفات. افتح شات العميل وابعت الملفات بإيدك.");return;}
-      try{await navigator.share({files,text:el.querySelector("#msg").value});}catch(e){if(e.name!=="AbortError")alert("المشاركة فشلت: "+e.message);}
+      if(!s.files.length){alert("ضيف ملفات الأول.");return;}
+      if(!navigator.canShare){alert("المتصفح ده مش بيدعم مشاركة الملفات. افتح شات العميل وابعت الملفات بإيدك من تليجرام.");return;}
+      if(shIdx>=s.files.length)shIdx=0;
+      const f=s.files[shIdx];
+      const files=await filesFor([f]);
+      if(!files.length){alert("الملف ده مش لاقيه: "+f.name);return;}
+      if(!navigator.canShare({files})){alert("الملف ده ("+f.name+") مش بيتشارك من المتصفح. ابعته بإيدك من تليجرام، وبعدها دوس للي بعده.");shIdx++;shLabel();return;}
+      try{await navigator.share({files});shIdx++;shLabel();}catch(e){if(e.name!=="AbortError"){alert("المشاركة فشلت للملف "+f.name+": "+e.message+"\nابعته بإيدك من تليجرام.");}}
     };
     el.querySelector("#done").onclick=async()=>{
       if(!paid)return;
